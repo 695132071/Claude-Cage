@@ -9,10 +9,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
+	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
 )
 
 const browserResponseLimit = 1 << 20
@@ -123,14 +125,26 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 		var result struct {
 			Error string `json:"error"`
 			Code  string `json:"code"`
+			Stage string `json:"stage"`
 		}
 		_ = json.Unmarshal(data, &result)
+		stage, code := knownAuditFields(result.Stage, result.Code)
 		// Older guests sent Node's ENOSPC message in a 400. Never forward
 		// the raw message: it can contain a private path.
 		if path == "/homepage" && ((response.StatusCode == http.StatusInsufficientStorage && result.Code == "disk_full") ||
 			(response.StatusCode == http.StatusBadRequest && strings.HasPrefix(result.Error, "ENOSPC:"))) {
 			diagnostics.Log("warn", "browser", "operation=/homepage reason=disk_full")
 			return nil, errors.New("客机磁盘空间不足，无法保存浏览器主页。请在设置的“环境与恢复”中查看客机磁盘用量并清理 APT 安装包缓存，再重新检测。")
+		}
+		if code == "" && commandTimedOut(result.Error) {
+			code = "cdp_timeout"
+			if stage == "" {
+				stage = commandTimeoutStage(result.Error)
+			}
+		}
+		if code == "cdp_timeout" || code == "browser_busy" {
+			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d stage=%s code=%s", path, response.StatusCode, stage, code))
+			return nil, browserControlFailure(path, code)
 		}
 
 		known := map[string]string{
@@ -172,10 +186,10 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			"账号出口无效":                                                     "账号独立出口配置无效，请检查节点设置后重试。",
 		}
 		if reason := known[result.Error]; reason != "" {
-			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d reason=%s", path, response.StatusCode, result.Error))
+			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d reason=%s%s", path, response.StatusCode, result.Error, auditFieldSuffix(stage, code)))
 			return nil, errors.New(browserOperation(path) + "失败：" + reason)
 		}
-		diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d", path, response.StatusCode))
+		diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d%s", path, response.StatusCode, auditFieldSuffix(stage, code)))
 		return nil, serviceHTTPFailure(browserOperation(path), response.StatusCode)
 	}
 	return data, nil
@@ -195,4 +209,66 @@ func (c *browserClient) events(ctx context.Context, token string) (io.ReadCloser
 
 func (c *browserClient) file(ctx context.Context, token, method, path string, body io.Reader, length int64) (*http.Response, error) {
 	return c.open(ctx, token, method, path, "application/octet-stream", body, length, 30*time.Minute)
+}
+
+// Guests from before this classification sent the CDP timeout as a 400 body.
+// Only that exact sentence is recognized; anything else stays an unknown HTTP
+// failure so a page address cannot become the user-facing reason.
+var commandTimeoutPattern = regexp.MustCompile(`^Browser command timed out: ([A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*)$`)
+
+func commandTimedOut(message string) bool {
+	return commandTimeoutPattern.MatchString(message)
+}
+
+func commandTimeoutStage(message string) string {
+	match := commandTimeoutPattern.FindStringSubmatch(message)
+	if len(match) != 2 {
+		return "command"
+	}
+	switch match[1] {
+	case "Target.createTarget":
+		return "create_target"
+	case "Target.attachToTarget":
+		return "attach_target"
+	case "Target.activateTarget":
+		return "activate_target"
+	case "Runtime.evaluate":
+		return "read_settings"
+	case "Page.navigate":
+		return "navigate"
+	}
+	if strings.HasPrefix(match[1], "Browser.") {
+		return "window"
+	}
+	return "command"
+}
+
+func knownAuditFields(stage, code string) (string, string) {
+	switch stage {
+	case "tab_open", "create_target", "attach_target", "activate_target", "read_settings", "navigate", "window", "command", "readiness", "request", "audit":
+	default:
+		stage = ""
+	}
+	switch code {
+	case "cdp_timeout", "browser_busy", "not_ready", "unreachable", "incomplete", "internal", "invalid_timezone":
+	default:
+		code = ""
+	}
+	return stage, code
+}
+
+func auditFieldSuffix(stage, code string) string {
+	if stage == "" && code == "" {
+		return ""
+	}
+	return fmt.Sprintf(" stage=%s code=%s", stage, code)
+}
+
+func browserControlFailure(path, code string) error {
+	switch code {
+	case "browser_busy":
+		return usererror.Coded("browser.control.busy", browserOperation(path), "浏览器正在打开标签，这次操作暂时无法完成", "请稍候再试。", nil)
+	default:
+		return usererror.Coded("browser.control.timeout", browserOperation(path), "浏览器控制暂时无响应，命令超时", "请稍候再试；若正在打开标签，等待页面出现后再操作。", nil)
+	}
 }
