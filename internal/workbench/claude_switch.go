@@ -399,11 +399,14 @@ func (s *Server) saveClaudeSwitch(record *mobileRecord) error {
 }
 
 // Tests shorten this interval. Production checks stay ten seconds apart.
+// Copy it before starting the monitor: another test can change the variable
+// while an earlier terminal's monitor is still starting.
 var claudeAccountMonitorInterval = 10 * time.Second
 
 // /clear keeps the PTY and replaces the CLI session. Follow the session the
 // terminal serves now, not the id captured when the terminal was created.
 func (s *Server) monitorClaudeAccount(terminal *terminalSession) {
+	interval := claudeAccountMonitorInterval
 	ctx, cancel := context.WithCancel(s.lifetimeContext())
 	s.activities.Add(1)
 	go func() {
@@ -412,7 +415,7 @@ func (s *Server) monitorClaudeAccount(terminal *terminalSession) {
 		var lastUsageCheck time.Time
 		var observation codeLoginObservation
 		var watched string
-		ticker := time.NewTicker(claudeAccountMonitorInterval)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
