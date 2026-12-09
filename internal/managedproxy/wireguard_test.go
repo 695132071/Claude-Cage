@@ -123,23 +123,17 @@ func TestWireGuardUDPStaysOnOnlyForExplicitTrue(t *testing.T) {
 	}
 }
 
-func TestUnsafeFieldAcceptsInlineWireGuardPrivateKey(t *testing.T) {
+func TestUnsafeFieldRejectsEveryPrivateKey(t *testing.T) {
 	key := wireGuardExampleKey
 	leading := wireGuardKey(0xFF)
-	if !strings.HasPrefix(leading, "/") {
-		t.Fatal("fixture did not produce a key that starts with '/'")
+	if !strings.HasPrefix(leading, "/") || !inlineWireGuardPrivateKey(key) || !inlineWireGuardPrivateKey(leading) {
+		t.Fatal("canonical 32-byte key was rejected")
 	}
-	if unsafeField("private-key", key) || unsafeField("PRIVATE_KEY", key) || unsafeField("private_key", leading) {
-		t.Fatal("canonical 32-byte private-key was treated as a file")
-	}
-	if wireGuardPrivateKeyPathLike(key) || wireGuardPrivateKeyPathLike(leading) {
-		t.Fatal("a canonical key was classified as a path")
-	}
-	short := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0}, 31))
-	long := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0}, 33))
-	raw := base64.RawStdEncoding.EncodeToString(bytes.Repeat([]byte{0}, 32))
-	url := strings.NewReplacer("+", "-", "/", "_").Replace(key)
+	// The shared check stays closed. Import accepts a WireGuard key only after
+	// removing that one field from the map unsafeField walks.
 	for _, value := range []any{
+		key,
+		leading,
 		"/etc/wireguard/private.key",
 		"./private.key",
 		"~/wg.key",
@@ -147,25 +141,20 @@ func TestUnsafeFieldAcceptsInlineWireGuardPrivateKey(t *testing.T) {
 		"keys/wg",
 		"id_rsa",
 		"private.key",
-		short,
-		long,
-		raw,
-		url,
+		base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0}, 31)),
+		base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0}, 33)),
+		base64.RawStdEncoding.EncodeToString(bytes.Repeat([]byte{0}, 32)),
+		strings.NewReplacer("+", "-", "/", "_").Replace(key),
 		" " + key,
 		"",
 		map[string]any{"path": "/tmp/k"},
 	} {
-		if !unsafeField("private-key", value) {
-			t.Fatalf("accepted unsafe private-key %#v", value)
+		if !unsafeField("private-key", value) || !unsafeField("PRIVATE_KEY", value) {
+			t.Fatalf("shared check accepted private-key %#v", value)
 		}
 	}
-	for _, path := range []string{"/etc/wireguard/private.key", "./private.key", "~/wg.key", `C:\keys\wg.key`, "keys/wg", "private.key"} {
-		if !wireGuardPrivateKeyPathLike(path) {
-			t.Fatalf("not path-like: %s", path)
-		}
-	}
-	if wireGuardPrivateKeyPathLike(short) || wireGuardPrivateKeyPathLike("id_rsa") || wireGuardPrivateKeyPathLike(raw) {
-		t.Fatal("wrong-length value was classified as a path")
+	if inlineWireGuardPrivateKey("/etc/wireguard/private.key") || inlineWireGuardPrivateKey("id_rsa") || inlineWireGuardPrivateKey(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0}, 16))) {
+		t.Fatal("path or wrong-length value passed the WireGuard key check")
 	}
 	if !unsafeField("ca", key) || !unsafeField("certificate", key) || !unsafeField("interface-name", "en0") {
 		t.Fatal("non-key file reference was accepted")
