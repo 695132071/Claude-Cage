@@ -34,10 +34,10 @@ sudo usermod -aG kvm "$USER"
 
 本机 Debian 13 环境以 UEFI 启动。按主机架构选择 QEMU 和固件包：
 
-| 主机 | Debian / Ubuntu 依赖 | UEFI 固件常见路径 |
+| 主机 | Debian / Ubuntu 依赖 | UEFI 固件目录 |
 | --- | --- | --- |
-| x86_64 | `qemu-system-x86 qemu-utils ovmf` | `/usr/share/OVMF/OVMF_CODE.fd` |
-| ARM64 | `qemu-system-arm qemu-utils qemu-efi-aarch64 ipxe-qemu` | `/usr/share/AAVMF/AAVMF_CODE.fd` |
+| x86_64 | `qemu-system-x86 qemu-utils ovmf` | `/usr/share/OVMF/` |
+| ARM64 | `qemu-system-arm qemu-utils qemu-efi-aarch64 ipxe-qemu` | `/usr/share/AAVMF/` |
 
 `cage agent host.inspect` 与启动时随附的 Lima 按同一顺序查找固件。使用自定义 QEMU 时，设置 `QEMU_SYSTEM_X86_64` 或 `QEMU_SYSTEM_AARCH64`。Cage 也会在该程序的安装前缀下查找对应的固件。固件缺失或不可读时，`hostCheckPassed` 为 `false`，`detail` 给出安装方法。
 

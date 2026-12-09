@@ -71,5 +71,5 @@ deb="$output/Cage-$version-linux-$arch.deb"
 dpkg-deb --root-owner-group --build "$stage" "$deb"
 core_source="mihomo-$(node scripts/proxy-core.mjs get version)-source.tar.gz"
 cp "$deps_dir/$core_source" "$output/"
-(cd "$output" && sha256sum Cage-"$version"-linux-*.deb "$core_source" > SHA256SUMS)
+(cd "$output" && sha256sum "$(basename "$deb")" "$core_source" > SHA256SUMS)
 printf 'Packaged: %s\n' "$deb"
