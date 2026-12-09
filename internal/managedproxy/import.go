@@ -155,7 +155,7 @@ func parseSourceNodes(data []byte, sourceID string, relays map[string]*RelayGrou
 				issue.Reason = "SSH 节点的 private-key 必须直接填写私钥内容，不能引用本机文件"
 			} else if err := normalizeWireGuardPrivateKey(typ, p); err != nil {
 				issue.Reason = err.Error()
-			} else if privateKeyDisallowed(typ, p) || unsafeOption(withoutProtocolPrivateKey(typ, p)) {
+			} else if unsafeOption(withoutProtocolPrivateKey(typ, p)) {
 				issue.Reason = "节点不能引用本机文件、网络接口或额外路由"
 			} else if err := checkECHOptions(p); err != nil {
 				issue.Reason = err.Error()
@@ -551,35 +551,6 @@ func withoutProtocolPrivateKey(typ string, p map[string]any) map[string]any {
 	clone := maps.Clone(p)
 	delete(clone, "private-key")
 	return clone
-}
-
-func privateKeyDisallowed(typ string, p map[string]any) bool {
-	return containsPrivateKey(withoutProtocolPrivateKey(typ, p))
-}
-
-func containsPrivateKey(v any) bool {
-	switch x := v.(type) {
-	case map[string]any:
-		for key, child := range x {
-			if optionKey(key) == "private-key" || containsPrivateKey(child) {
-				return true
-			}
-		}
-	case map[any]any:
-		for key, child := range x {
-			name, _ := key.(string)
-			if optionKey(name) == "private-key" || containsPrivateKey(child) {
-				return true
-			}
-		}
-	case []any:
-		for _, child := range x {
-			if containsPrivateKey(child) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func normalizeHysteria2(p map[string]any) error {
