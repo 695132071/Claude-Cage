@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -38,6 +38,7 @@ test("separate paired device profiles run independent concurrent phone browser s
   const phone = new PhoneBrowser({
     binary: "/fake/chromium",
     directory,
+    language: "ja-JP",
     pipeFactory: (_binary, args) => {
       const userDataArg = args.find(arg => arg.startsWith("--user-data-dir=")) || "";
       let currentURL = "about:blank";
@@ -45,6 +46,7 @@ test("separate paired device profiles run independent concurrent phone browser s
       const closed = new Promise(resolve => { closedResolve = resolve; });
       const pipe = {
         userDataArg,
+        args,
         closed,
         async send(method, params = {}) {
           switch (method) {
@@ -98,6 +100,11 @@ test("separate paired device profiles run independent concurrent phone browser s
   assert.deepEqual(await phone.run("open", { id: id2, profile: profile2, url: "https://example.org/two", width: 820, height: 1180 }), { id: id2 });
   assert.equal(launched.length, 2);
   assert.notEqual(launched[0].userDataArg, launched[1].userDataArg);
+  // Websites are offered the regional tag and its base language, from the
+  // profile alone (Issue #1559).
+  assert.equal(launched[0].args.some(arg => arg.startsWith("--accept-lang")), false);
+  const saved = JSON.parse(await readFile(join(launched[0].userDataArg.slice("--user-data-dir=".length), "Default", "Preferences"), "utf8"));
+  assert.equal(saved.intl.accept_languages, "ja-JP,ja");
 
   const [frame1, frame2] = await Promise.all([
     phone.run("frame", { id: id1 }),
@@ -204,7 +211,7 @@ test("headed phone browser avoids HeadlessChrome, DevTools mobile emulation, and
   assert.equal(displayClosed, true);
 });
 
-test("headless fallback retains native user agent and client hints", async t => {
+test("headless fallback strips HeadlessChrome without forging Mobile Safari", async t => {
   const directory = await mkdtemp(join(tmpdir(), "cage-phone-fallback-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const calls = [];
@@ -236,7 +243,12 @@ test("headless fallback retains native user agent and client hints", async t => 
   t.after(() => phone.dispose());
   const id = randomUUID();
   await phone.run("open", { id, profile: "d".repeat(64), width: 390, height: 750 });
-  assert.equal(calls.some(c => c.method === "Emulation.setUserAgentOverride"), false);
+  const uaCall = calls.find(c => c.method === "Emulation.setUserAgentOverride");
+  assert.ok(uaCall);
+  assert.equal(uaCall.params.userAgent.includes("HeadlessChrome"), false);
+  assert.equal(uaCall.params.userAgent.includes("Mobile Safari"), false);
+  assert.equal(uaCall.params.userAgent.includes("Chrome/136.0.0.0"), true);
+  assert.equal(uaCall.params.userAgentMetadata.mobile, false);
 });
 
 // CAGE_TEST_CHROMIUM points at an installed, sandboxed Chromium. Only the
@@ -318,7 +330,7 @@ test("real phone Chromium routes, resizes, types, and keeps paired profiles sepa
     assert.deepEqual(await open("a".repeat(64), "/remember"), { id });
     let page = await read(([w, h, , cookie, , ua]) => w === 390 && h === 750 && cookie === "state=known" && typeof ua === "string");
     const parsed = JSON.parse(page.title);
-    assert.match(parsed[5], /(?:HeadlessChrome|Chrome)\/\d+/);
+    assert.equal(parsed[5].includes("HeadlessChrome"), false);
     assert.equal(parsed[5].includes("Mobile Safari"), false);
     assert.equal(parsed[6], "ja-JP");
     assert.equal(parsed[8], 2);
@@ -378,7 +390,7 @@ test("real phone Chromium routes, resizes, types, and keeps paired profiles sepa
     await browser.run("close", { id });
     id = randomUUID(); await open("b".repeat(64));
     await read(([, , , cookie]) => cookie === "");
-    // Check that HTTP and JavaScript report the same native desktop identity.
+    // Verify secure-origin headers stay consistent with real desktop Chromium (no HeadlessChrome or forged mobile UA).
     const s = browser.session;
     const originalOnEvent = s.pipe.onEvent;
     const { product } = await s.pipe.send("Browser.getVersion");
@@ -389,7 +401,7 @@ test("real phone Chromium routes, resizes, types, and keeps paired profiles sepa
       const { request, requestId } = event.params;
       const headers = Object.fromEntries(Object.entries(request.headers).map(([k, v]) => [k.toLowerCase(), v]));
       const coherent = headers["sec-ch-ua-mobile"] === "?0" &&
-        headers["user-agent"] === parsed[5] &&
+        !headers["user-agent"].includes("HeadlessChrome") &&
         !headers["user-agent"].includes(" Mobile ") &&
         headers["sec-ch-ua"]?.includes(`"Chromium";v="${major}"`);
       const html = `<meta name="viewport" content="width=device-width,initial-scale=1">

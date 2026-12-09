@@ -205,8 +205,10 @@ async function saveLanguage(profile, language) {
   try { settings = JSON.parse(await readFile(file, "utf8")); }
   catch (error) { if (error.code !== "ENOENT") throw new Error("手机浏览器资料暂时无法读取"); }
   settings.intl ??= {};
-  settings.intl.accept_languages = language;
-  settings.intl.selected_languages = language;
+  // A stock Chromium lists the base language after a regional tag (en-US, en).
+  const languages = [...new Set([language, language.split("-")[0]])].join(",");
+  settings.intl.accept_languages = languages;
+  settings.intl.selected_languages = languages;
   const next = file + ".phone-next";
   await writeFile(next, JSON.stringify(settings), { mode: 0o600 });
   await rename(next, file);
@@ -324,7 +326,7 @@ export class PhoneBrowser {
       "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
       "--proxy-server=socks5://127.0.0.1:" + proxy.port, "--proxy-bypass-list=<-loopback>",
       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-      "--lang=" + this.language, "--accept-lang=" + this.language, "--user-data-dir=" + data, "about:blank",
+      "--lang=" + this.language, "--user-data-dir=" + data, "about:blank",
     ];
     let display = null;
     if (this.displayFactory) {
@@ -370,8 +372,18 @@ export class PhoneBrowser {
       await pipe.send("Target.setDiscoverTargets", { discover: true });
       await pipe.send("Browser.setDownloadBehavior", { behavior: "deny" });
       await s.send("Page.enable");
-      // Let Chromium supply the complete HTTP and JavaScript UA metadata.
-      // A partial CDP override discards native Client Hints.
+      if (!display) {
+        // Headless fallback only: remove HeadlessChrome from UA while keeping desktop Client Hints coherent.
+        const { userAgent } = await pipe.send("Browser.getVersion");
+        if (typeof userAgent === "string" && userAgent.includes("HeadlessChrome/")) {
+          const platform = process.platform === "darwin" ? "macOS" : process.platform === "win32" ? "Windows" : "Linux";
+          const architecture = process.arch === "arm64" ? "arm" : "x86";
+          await s.send("Emulation.setUserAgentOverride", {
+            userAgent: userAgent.replace(/HeadlessChrome\//g, "Chrome/"),
+            userAgentMetadata: { platform, platformVersion: "", architecture, model: "", mobile: false, formFactors: ["Desktop"] },
+          });
+        }
+      }
       await s.send("Page.setInterceptFileChooserDialog", { enabled: true });
       await this.resize(s, size);
       if (url) await s.send("Page.navigate", { url });

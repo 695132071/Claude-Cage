@@ -1,9 +1,8 @@
 // Chromium is controlled through inherited pipes, never an exposed CDP port.
 import { spawn, execFile } from "node:child_process";
-import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
 const runFile = promisify(execFile);
-import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, constants, accessSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, constants } from "node:fs";
 import { open } from "node:fs/promises";
 import http from "node:http";
 import { auditBrowser } from "./browser-audit.mjs";
@@ -57,26 +56,7 @@ function rememberSelection() {
 }
 const downloadPath = "/home/cage-browser/Downloads";
 mkdirSync(downloadPath, { recursive: true });
-function resolveBrowserBinary(override) {
-  if (override) {
-    try {
-      if (isAbsolute(override)) {
-        const executable = realpathSync(override);
-        if (statSync(executable).isFile()) {
-          accessSync(executable, constants.X_OK);
-          console.info("Using the configured Chromium executable.");
-          return executable;
-        }
-      }
-    } catch {
-      // The configured executable can disappear during a browser update.
-    }
-    console.warn("CAGE_BROWSER_BINARY is unavailable. Using the installed Chromium.");
-  }
-  return "/usr/bin/chromium";
-}
-
-const browserBinary = resolveBrowserBinary(process.env.CAGE_BROWSER_BINARY);
+const browserBinary = "/usr/bin/chromium";
 const splitDirectory = "/usr/local/lib/cage-split";
 const extensionId = createHash("sha256").update(splitDirectory).digest("hex").slice(0, 32)
   .replace(/./g, c => String.fromCharCode(97 + parseInt(c, 16)));
@@ -113,8 +93,9 @@ const flags = [
   "--disable-session-crashed-bubble",
   "--window-size=1440,900",
   ...(displaySettings.available ? [] : [`--force-device-scale-factor=${displayScale}`]),
+  // The languages offered to websites come from the profile preferences
+  // written before this service starts.
   `--lang=${process.env.BROWSER_LANG || "en-US"}`,
-  `--accept-lang=${process.env.BROWSER_LANG || "en-US"}`,
 ];
 const freshProfile = !existsSync("/home/cage-browser/profile/Default/Sessions");
 if (freshProfile) flags.push("about:blank");

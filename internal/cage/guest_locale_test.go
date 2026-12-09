@@ -17,7 +17,11 @@ func TestGuestEnvGeneratesConfiguredLocaleOrFails(t *testing.T) {
 		t.Skip("bash unavailable")
 	}
 	start := strings.Index(guestEnv, "cage_locale_available() {")
-	end := strings.Index(guestEnv, "sudo ln -sf ")
+	end := strings.Index(guestEnv, "sudo install -d -m 0755 /etc/workbench")
+	timezone := strings.Index(guestEnv, "sudo ln -sf ")
+	if timezone < 0 || timezone >= start {
+		t.Fatal("guest timezone setup must precede locale validation")
+	}
 	if start < 0 || end < start {
 		t.Fatal("locale generation block not found in guest-env.sh")
 	}
