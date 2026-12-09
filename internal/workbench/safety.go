@@ -1568,31 +1568,19 @@ func transientBrowserControlFailure(err error) bool {
 	if err == nil {
 		return false
 	}
+	// The monitor's own deadline is not a browser error code. A cancelled
+	// check is handled by the caller and does not keep the lease by itself.
 	if errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}
 	switch usererror.Code(err) {
-	case "browser.control.timeout", "browser.control.busy",
+	case "browser.control.timeout", "browser.control.busy", "browser.control.starting",
+		"browser.control.unavailable", "browser.control.gateway_timeout",
 		"browser.ssh.forward", "browser.ssh.refused", "browser.ssh.timeout", "browser.ssh.interrupted":
 		return true
+	default:
+		return false
 	}
-	text := err.Error()
-	for _, phrase := range []string{
-		"Browser command timed out",
-		"Browser is starting",
-		"浏览器仍在启动",
-		"浏览器控制暂时无响应",
-		"浏览器正在打开标签",
-		"环境内的服务尚未就绪",
-		"等待环境内服务响应超时",
-		"Browser stopped",
-		"浏览器组件没有接受转发",
-	} {
-		if strings.Contains(text, phrase) {
-			return true
-		}
-	}
-	return false
 }
 
 func browserControlCode(err error) string {

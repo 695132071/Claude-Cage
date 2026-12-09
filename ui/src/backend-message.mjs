@@ -63,6 +63,9 @@ export const browserSSHFailureCodes = [
 export const browserControlFailureCodes = [
   "browser.control.timeout",
   "browser.control.busy",
+  "browser.control.starting",
+  "browser.control.unavailable",
+  "browser.control.gateway_timeout",
   "browser.control.tab_open",
 ];
 

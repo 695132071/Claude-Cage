@@ -1178,6 +1178,9 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ code: "disk_full" }));
       return;
     }
+    // This catch serves every route, not only /audit. A CDP command that
+    // timed out means the controller did not answer, so it is 503 here as
+    // well as on /audit. Other failures stay HTTP 400 with their own message.
     const timeout = classifyAuditFailure(error);
     if (timeout.code === "cdp_timeout") {
       res.writeHead(timeout.status);

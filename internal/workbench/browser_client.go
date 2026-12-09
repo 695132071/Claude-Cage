@@ -146,10 +146,13 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d stage=%s code=%s", path, response.StatusCode, stage, code))
 			return nil, browserControlFailure(path, code)
 		}
+		if result.Error == "Browser is starting" {
+			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d reason=%s%s", path, response.StatusCode, result.Error, auditFieldSuffix(stage, code)))
+			return nil, usererror.Coded("browser.control.starting", browserOperation(path), "浏览器仍在启动", "请等待启动完成后再操作。", nil)
+		}
 
 		known := map[string]string{
 			"Tab no longer exists": "标签页已关闭。请重新打开网页后再操作。",
-			"Browser is starting":  "浏览器仍在启动。请等待启动完成后再操作。",
 			"Input target changed": "接收内容的页面已切换。请回到原页面并重新点击输入框。",
 			"Image target changed": "接收图片的页面已切换。请回到原页面并重新点击输入框。",
 			"Copy target changed":  "要复制内容的页面已切换。请回到原页面重新复制。",
@@ -190,7 +193,7 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			return nil, errors.New(browserOperation(path) + "失败：" + reason)
 		}
 		diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d%s", path, response.StatusCode, auditFieldSuffix(stage, code)))
-		return nil, serviceHTTPFailure(browserOperation(path), response.StatusCode)
+		return nil, browserServiceStatusFailure(path, response.StatusCode)
 	}
 	return data, nil
 }
@@ -211,15 +214,20 @@ func (c *browserClient) file(ctx context.Context, token, method, path string, bo
 	return c.open(ctx, token, method, path, "application/octet-stream", body, length, 30*time.Minute)
 }
 
-// Guests from before this classification sent the CDP timeout as a 400 body.
-// Only that exact sentence is recognized; anything else stays an unknown HTTP
-// failure so a page address cannot become the user-facing reason.
+// Guests built before the audit stage/code response sent a CDP timeout as this
+// exact 400 sentence. Newer guests send stage and code, and commandTimeoutStage
+// is not used. Delete this pattern and commandTimeoutStage once those older
+// guest images no longer need to be read — a Cage release that no longer
+// accepts a guest from before this classification.
 var commandTimeoutPattern = regexp.MustCompile(`^Browser command timed out: ([A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*)$`)
 
 func commandTimedOut(message string) bool {
 	return commandTimeoutPattern.MatchString(message)
 }
 
+// commandTimeoutStage mirrors commandTimeoutStage in browser-audit.mjs, but
+// only for the legacy sentence above. The JavaScript copy is what a current
+// guest reports. Do not add stages here that the guest does not already send.
 func commandTimeoutStage(message string) string {
 	match := commandTimeoutPattern.FindStringSubmatch(message)
 	if len(match) != 2 {
@@ -270,5 +278,19 @@ func browserControlFailure(path, code string) error {
 		return usererror.Coded("browser.control.busy", browserOperation(path), "浏览器正在打开标签，这次操作暂时无法完成", "请稍候再试。", nil)
 	default:
 		return usererror.Coded("browser.control.timeout", browserOperation(path), "浏览器控制暂时无响应，命令超时", "请稍候再试；若正在打开标签，等待页面出现后再操作。", nil)
+	}
+}
+
+// browserServiceStatusFailure names an HTTP failure from the browser controller
+// when the body has no recognized stage. Callers keep or retry the lease by
+// this code, not by the Chinese sentence.
+func browserServiceStatusFailure(path string, status int) error {
+	switch status {
+	case http.StatusBadGateway, http.StatusServiceUnavailable:
+		return usererror.Coded("browser.control.unavailable", browserOperation(path), "环境内的服务尚未就绪或已停止响应", "请先确认环境已启动；等待后仍无法连接时，查看环境设置中的组件状态。", nil)
+	case http.StatusGatewayTimeout:
+		return usererror.Coded("browser.control.gateway_timeout", browserOperation(path), "等待环境内服务响应超时", "请检查环境负载并稍后再试；持续超时则导出诊断包。", nil)
+	default:
+		return serviceHTTPFailure(browserOperation(path), status)
 	}
 }

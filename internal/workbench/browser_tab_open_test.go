@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
+	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
 )
 
 func tabOpenMonitorServer(t *testing.T) (*Server, *cage.EgressGate) {
@@ -245,6 +247,24 @@ func TestTabOpenRetriesControllerThatHasNotStarted(t *testing.T) {
 	}
 	if requests.Load() != 2 {
 		t.Fatalf("starting controller was tried %d times", requests.Load())
+	}
+}
+
+func TestTransientBrowserControlUsesCodesNotCopy(t *testing.T) {
+	plain := errors.New("环境内的服务尚未就绪或已停止响应。浏览器仍在启动。")
+	if transientBrowserControlFailure(plain) || retryableTabOpenFailure(plain) {
+		t.Fatal("Chinese copy was treated as a browser-control failure")
+	}
+	unavailable := browserProbeError{usererror.Coded("browser.control.unavailable", "读取浏览器检测结果", "环境内的服务尚未就绪或已停止响应", "请先确认环境已启动。", nil)}
+	starting := usererror.Coded("browser.control.starting", "执行浏览器操作", "浏览器仍在启动", "请等待启动完成后再操作。", nil)
+	if !transientBrowserControlFailure(unavailable) || !transientBrowserControlFailure(starting) {
+		t.Fatal("coded control failures were not transient")
+	}
+	if retryableTabOpenFailure(unavailable) || !retryableTabOpenFailure(starting) {
+		t.Fatal("tab open retry did not follow the error code")
+	}
+	if usererror.Code(unavailable) != "browser.control.unavailable" {
+		t.Fatal("probe wrap hid the control code")
 	}
 }
 

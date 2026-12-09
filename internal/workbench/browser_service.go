@@ -265,15 +265,17 @@ func opensBrowserTab(action string) bool {
 // mean the tab was created and the reply was lost; retrying would open another.
 func retryableTabOpenFailure(err error) bool {
 	switch usererror.Code(err) {
-	case "browser.ssh.forward", "browser.ssh.refused":
+	case "browser.ssh.forward", "browser.ssh.refused", "browser.control.starting":
 		return true
+	default:
+		return false
 	}
-	return strings.Contains(err.Error(), "浏览器仍在启动")
 }
 
 func browserControlUnavailable(err error) bool {
 	switch usererror.Code(err) {
-	case "browser.control.timeout", "browser.control.busy":
+	case "browser.control.timeout", "browser.control.busy", "browser.control.starting",
+		"browser.control.unavailable", "browser.control.gateway_timeout":
 		return true
 	default:
 		return false
