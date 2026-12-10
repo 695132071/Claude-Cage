@@ -3011,6 +3011,7 @@
   "导入的代理链存在循环或缺失节点，请检查来源配置": "Silsiladda wakiilka ee la soo dejiyey waxay leedahay wareeg ama noodh maqan, fadlan hubi habaynta isha",
   "尚未应用": "Weli lama dabaqin",
   "尚未选择代理节点，请在网络与代理中添加来源并选择节点": "Weli lama dooran noodh wakiil, fadlan ku dar il gudaha Shabakadda iyo Wakiilka oo dooro noodh",
+  "还没有已应用的 Cage 代理，无法经代理下载订阅；首次导入请勾选“通过主机网络下载这份订阅”（Agent 接口传 host_download: true），或粘贴订阅内容导入": "Weli ma jiro proxy Cage ah oo la dabaqay, sidaas darteed subscription-ka lagama soo dejin karo proxy-ga; markaad ugu horreyso soo dejinta dooro «Ku soo deji subscription-kan shabakadda kombiyuutarka martigeliyaha» (interface-ka Agent u dir host_download: true), ama ku dhaji nuxurka subscription-ka",
   "尚未配置": "Weli lama habayn",
   "工作台地址已更新，连接恢复后请重试刚才的操作。": "Cinwaanka goobta shaqada waa la cusboonaysiiyey, fadlan mar kale isku day hawshii hore marka xiriirku soo noqdo.",
   "工作环境已切换，请在当前环境重新操作。": "Deegaanka shaqada waa la beddelay, fadlan hawsha mar kale ka samee deegaanka hadda jira.",
